@@ -1,0 +1,17 @@
+{
+  "name": "veltrix",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VELTRIX – Intelligence Without Limits. A minimal multi-model AI chat platform.",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n SERVER,CLIENT -c white,gray \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
