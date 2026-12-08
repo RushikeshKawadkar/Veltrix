@@ -59,7 +59,7 @@ export function ModelSelector({
               ? 'bg-[var(--veltrix-text)]'
               : 'border border-[var(--veltrix-text-secondary)] bg-transparent'
           }`}
-          title={selectedProvider.configured ? 'Configured' : 'API Key Missing'}
+          title={selectedProvider.configured ? 'Connected' : 'Not Configured'}
         />
         <div className="flex items-baseline gap-1.5 min-w-0">
           <span className="font-heading text-xs sm:text-sm font-semibold text-[var(--veltrix-text)] truncate">
@@ -144,9 +144,17 @@ export function ModelSelector({
                       : 'border-[var(--veltrix-border)] bg-[var(--veltrix-bg)] text-[var(--veltrix-text-secondary)]'
                   }`}
                 >
-                  {inspectedProvider.configured ? 'Configured' : 'Unavailable'}
+                  {inspectedProvider.configured ? 'Connected' : 'Not Configured'}
                 </span>
               </div>
+
+              {!inspectedProvider.configured && (
+                <div className="mb-2 rounded-lg border border-[var(--veltrix-border)] bg-[var(--veltrix-card)] px-2.5 py-1.5 text-[10px] leading-relaxed text-[var(--veltrix-text-secondary)]">
+                  Not Configured — Add{' '}
+                  <code className="font-mono text-[var(--veltrix-text)]">{inspectedProvider.envKey}</code>{' '}
+                  to <code className="font-mono text-[var(--veltrix-text)]">server/.env</code>.
+                </div>
+              )}
 
               <div className="space-y-1">
                 {inspectedModels.map((modelItem) => {

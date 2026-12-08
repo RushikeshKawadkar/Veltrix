@@ -10,7 +10,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'gpt-4o',
     supportsVision: true,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'OPENAI_API_KEY',
     modelEnvKey: 'OPENAI_MODEL',
     availableModels: [
@@ -26,7 +26,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'gemini-2.5-flash',
     supportsVision: true,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'GEMINI_API_KEY',
     modelEnvKey: 'GEMINI_MODEL',
     availableModels: [
@@ -41,7 +41,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'claude-sonnet-4-5-20250929',
     supportsVision: true,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'ANTHROPIC_API_KEY',
     modelEnvKey: 'ANTHROPIC_MODEL',
     availableModels: [
@@ -56,7 +56,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'deepseek-chat',
     supportsVision: false,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'DEEPSEEK_API_KEY',
     modelEnvKey: 'DEEPSEEK_MODEL',
     availableModels: [
@@ -71,7 +71,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'grok-3',
     supportsVision: false,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'XAI_API_KEY',
     modelEnvKey: 'XAI_MODEL',
     availableModels: [
@@ -86,7 +86,7 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'sonar',
     supportsVision: false,
     configured: false,
-    status: 'unavailable',
+    status: 'not_configured',
     envKey: 'PERPLEXITY_API_KEY',
     modelEnvKey: 'PERPLEXITY_MODEL',
     availableModels: [
@@ -101,9 +101,9 @@ const FALLBACK_PROVIDERS = [
     defaultModel: 'moonshot-v1-32k',
     supportsVision: false,
     configured: false,
-    status: 'unavailable',
-    envKey: 'KIMI_API_KEY',
-    modelEnvKey: 'KIMI_MODEL',
+    status: 'not_configured',
+    envKey: 'MOONSHOT_API_KEY',
+    modelEnvKey: 'MOONSHOT_MODEL',
     availableModels: [
       { id: 'kimi-k2-0711-preview', label: 'Kimi K2', supportsVision: false },
       { id: 'moonshot-v1-32k', label: 'Moonshot V1 32K', supportsVision: false },

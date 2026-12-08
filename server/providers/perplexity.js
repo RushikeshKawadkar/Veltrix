@@ -5,7 +5,10 @@ import {
   extractMessageParts,
   requestJson,
   streamOpenAICompatible,
+  testOpenAISdkConnection,
 } from './baseAdapter.js';
+
+const PERPLEXITY_BASE_URL = 'https://api.perplexity.ai';
 
 function buildPerplexityAgentInput(messages, supportsVision) {
   return messages.map((msg) => {
@@ -75,8 +78,8 @@ function extractPerplexityTextAndCitations(data) {
 export async function generatePerplexityResponse({ apiKey, model, messages, supportsVision, customSystemPrompt = '', signal }) {
   if (!model.startsWith('perplexity/')) {
     return callOpenAICompatible({
-      endpoint: 'https://api.perplexity.ai/chat/completions',
       apiKey,
+      baseURL: PERPLEXITY_BASE_URL,
       model: model || 'sonar',
       messages,
       supportsVision,
@@ -134,8 +137,8 @@ export async function generatePerplexityResponse({ apiKey, model, messages, supp
 export async function streamPerplexityResponse({ apiKey, model, messages, supportsVision, customSystemPrompt = '', onDelta, signal }) {
   if (!model.startsWith('perplexity/')) {
     return streamOpenAICompatible({
-      endpoint: 'https://api.perplexity.ai/chat/completions',
       apiKey,
+      baseURL: PERPLEXITY_BASE_URL,
       model: model || 'sonar',
       messages,
       supportsVision,
@@ -152,4 +155,17 @@ export async function streamPerplexityResponse({ apiKey, model, messages, suppor
     await onDelta?.({ text: res.content });
   }
   return res;
+}
+
+export async function testPerplexityConnection({ apiKey, model, signal }) {
+  const targetModel = model && !model.startsWith('perplexity/') ? model : 'sonar';
+  return testOpenAISdkConnection({
+    apiKey,
+    baseURL: PERPLEXITY_BASE_URL,
+    model: targetModel,
+    providerId: 'perplexity',
+    providerLabel: 'Perplexity AI',
+    useMinimalChat: true,
+    signal,
+  });
 }

@@ -1,7 +1,11 @@
+import { useState } from 'react';
 import {
+  Activity,
+  AlertCircle,
   CheckCircle2,
   Database,
   HardDrive,
+  Loader2,
   MinusCircle,
   Moon,
   RefreshCw,
@@ -9,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { testProviderConnectionRemote } from '../services/api';
 import { VeltrixLogo } from './VeltrixLogo';
 
 export function SettingsModal({
@@ -23,7 +28,54 @@ export function SettingsModal({
   theme,
   onToggleTheme,
 }) {
+  const [testingMap, setTestingMap] = useState({});
+  const [testResults, setTestResults] = useState({});
+  const [testingAll, setTestingAll] = useState(false);
+
   if (!isOpen) return null;
+
+  async function handleTestProvider(providerItem) {
+    const currentModel = modelOverrides[providerItem.id] || providerItem.defaultModel;
+    setTestingMap((prev) => ({ ...prev, [providerItem.id]: true }));
+
+    try {
+      const result = await testProviderConnectionRemote({
+        providerId: providerItem.id,
+        model: currentModel,
+      });
+      setTestResults((prev) => ({
+        ...prev,
+        [providerItem.id]: result,
+      }));
+    } catch (err) {
+      setTestResults((prev) => ({
+        ...prev,
+        [providerItem.id]: {
+          ok: false,
+          status: 'error',
+          provider: providerItem.id,
+          providerName: providerItem.name,
+          model: currentModel,
+          latencyMs: null,
+          message: err?.message || `Failed to test ${providerItem.name} connection.`,
+        },
+      }));
+    } finally {
+      setTestingMap((prev) => ({ ...prev, [providerItem.id]: false }));
+    }
+  }
+
+  async function handleTestAllProviders() {
+    if (testingAll) return;
+    setTestingAll(true);
+    try {
+      await Promise.all(providers.map((p) => handleTestProvider(p)));
+    } finally {
+      setTestingAll(false);
+    }
+  }
+
+  const connectedCount = providers.filter((p) => p.configured).length;
 
   return (
     <div
@@ -123,18 +175,37 @@ export function SettingsModal({
 
           {/* AI Providers & Configurable Model IDs */}
           <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-heading text-xs font-semibold uppercase tracking-wider text-[var(--veltrix-text-secondary)]">
-                AI Providers ({providers.length})
-              </h3>
-              <span className="text-[11px] text-[var(--veltrix-text-secondary)]">
-                {providers.filter((p) => p.configured).length} / {providers.length} configured
-              </span>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-heading text-xs font-semibold uppercase tracking-wider text-[var(--veltrix-text-secondary)]">
+                  AI Providers ({providers.length})
+                </h3>
+                <span className="text-[11px] text-[var(--veltrix-text-secondary)]">
+                  {connectedCount} / {providers.length} connected
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleTestAllProviders}
+                disabled={testingAll}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--veltrix-border)] bg-[var(--veltrix-card)] px-3 py-1.5 text-xs font-medium text-[var(--veltrix-text)] hover:border-[var(--veltrix-border-strong)] disabled:opacity-50 cursor-pointer"
+              >
+                {testingAll ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Activity className="h-3.5 w-3.5" />
+                )}
+                <span>{testingAll ? 'Testing All…' : 'Test All Connections'}</span>
+              </button>
             </div>
 
             <div className="space-y-2.5">
               {providers.map((p) => {
                 const currentModel = modelOverrides[p.id] || p.defaultModel;
+                const isTesting = Boolean(testingMap[p.id]);
+                const testResult = testResults[p.id];
+
                 return (
                   <div
                     key={p.id}
@@ -162,10 +233,59 @@ export function SettingsModal({
                               : 'border-[var(--veltrix-border)] bg-[var(--veltrix-bg)] text-[var(--veltrix-text-secondary)]'
                           }`}
                         >
-                          {p.configured ? 'Configured' : 'Missing Key'}
+                          {p.configured ? 'Connected' : 'Not Configured'}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => handleTestProvider(p)}
+                          disabled={isTesting}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--veltrix-border)] bg-[var(--veltrix-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--veltrix-text)] hover:border-[var(--veltrix-border-strong)] disabled:opacity-50 cursor-pointer"
+                        >
+                          {isTesting ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              <span>Testing…</span>
+                            </>
+                          ) : (
+                            <>
+                              <Activity className="h-3 w-3" />
+                              <span>Test</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
+
+                    {!p.configured && !testResult && (
+                      <div className="mt-2 text-[11px] text-[var(--veltrix-text-secondary)]">
+                        Not Configured — Add{' '}
+                        <code className="font-mono text-[var(--veltrix-text)]">{p.envKey}</code> to{' '}
+                        <code className="font-mono text-[var(--veltrix-text)]">server/.env</code> and restart the server.
+                      </div>
+                    )}
+
+                    {testResult && (
+                      <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-[var(--veltrix-border)] bg-[var(--veltrix-bg)] px-2.5 py-2 text-[11px] text-[var(--veltrix-text-secondary)]">
+                        {testResult.ok ? (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--veltrix-text)]" />
+                        ) : testResult.status === 'not_configured' ? (
+                          <MinusCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--veltrix-text-secondary)]" />
+                        ) : (
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--veltrix-text)]" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-[var(--veltrix-text)]">
+                            {testResult.ok
+                              ? `Connected${typeof testResult.latencyMs === 'number' ? ` (${testResult.latencyMs} ms)` : ''}`
+                              : testResult.status === 'not_configured'
+                              ? 'Not Configured'
+                              : 'Connection Failed'}
+                          </span>
+                          <span className="mx-1.5">·</span>
+                          <span>{testResult.message}</span>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                       <label className="text-[11px] text-[var(--veltrix-text-secondary)] shrink-0">

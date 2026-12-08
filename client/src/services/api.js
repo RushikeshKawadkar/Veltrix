@@ -26,6 +26,15 @@ export async function fetchModels() {
   return handleResponse(res);
 }
 
+export async function testProviderConnectionRemote({ providerId, model }) {
+  const res = await fetch(`${API_BASE}/models/${encodeURIComponent(providerId)}/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: model || '' }),
+  });
+  return handleResponse(res);
+}
+
 export async function fetchImageProviders() {
   const res = await fetch(`${API_BASE}/images/providers`);
   return handleResponse(res);

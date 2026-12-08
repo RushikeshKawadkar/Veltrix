@@ -590,6 +590,7 @@ export function ChatPage({ userSession, onNavigate, onSignOut, theme, onToggleTh
               thinkMode={thinkMode}
               onToggleThinkMode={() => setThinkMode((v) => !v)}
               onOpenVoiceMode={() => setVoiceModeOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
               onSendMessage={handleSendMessage}
               onStopGeneration={handleStopGeneration}
               draftPrompt={draftPrompt}

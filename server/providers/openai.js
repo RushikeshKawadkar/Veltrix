@@ -1,4 +1,8 @@
-import { callOpenAICompatible, streamOpenAICompatible } from './baseAdapter.js';
+import {
+  callOpenAICompatible,
+  streamOpenAICompatible,
+  testOpenAISdkConnection,
+} from './baseAdapter.js';
 
 export async function generateOpenAIResponse({
   apiKey,
@@ -14,7 +18,6 @@ export async function generateOpenAIResponse({
     thinkMode && supportsReasoning ? { reasoning_effort: 'high' } : {};
 
   return callOpenAICompatible({
-    endpoint: 'https://api.openai.com/v1/chat/completions',
     apiKey,
     model,
     messages,
@@ -42,7 +45,6 @@ export async function streamOpenAIResponse({
     thinkMode && supportsReasoning ? { reasoning_effort: 'high' } : {};
 
   return streamOpenAICompatible({
-    endpoint: 'https://api.openai.com/v1/chat/completions',
     apiKey,
     model,
     messages,
@@ -52,6 +54,16 @@ export async function streamOpenAIResponse({
     extraBody,
     customSystemPrompt,
     onDelta,
+    signal,
+  });
+}
+
+export async function testOpenAIConnection({ apiKey, model, signal }) {
+  return testOpenAISdkConnection({
+    apiKey,
+    model,
+    providerId: 'openai',
+    providerLabel: 'OpenAI',
     signal,
   });
 }

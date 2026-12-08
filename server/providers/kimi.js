@@ -1,11 +1,18 @@
 import { env } from '../config/env.js';
-import { callOpenAICompatible, streamOpenAICompatible } from './baseAdapter.js';
+import {
+  callOpenAICompatible,
+  streamOpenAICompatible,
+  testOpenAISdkConnection,
+} from './baseAdapter.js';
+
+function getKimiBaseUrl() {
+  return env.endpoints.kimiBaseUrl.replace(/\/+$/, '');
+}
 
 export async function generateKimiResponse({ apiKey, model, messages, supportsVision, customSystemPrompt = '', signal }) {
-  const baseUrl = env.endpoints.kimiBaseUrl.replace(/\/+$/, '');
   return callOpenAICompatible({
-    endpoint: `${baseUrl}/chat/completions`,
     apiKey,
+    baseURL: getKimiBaseUrl(),
     model,
     messages,
     supportsVision,
@@ -17,10 +24,9 @@ export async function generateKimiResponse({ apiKey, model, messages, supportsVi
 }
 
 export async function streamKimiResponse({ apiKey, model, messages, supportsVision, customSystemPrompt = '', onDelta, signal }) {
-  const baseUrl = env.endpoints.kimiBaseUrl.replace(/\/+$/, '');
   return streamOpenAICompatible({
-    endpoint: `${baseUrl}/chat/completions`,
     apiKey,
+    baseURL: getKimiBaseUrl(),
     model,
     messages,
     supportsVision,
@@ -28,6 +34,17 @@ export async function streamKimiResponse({ apiKey, model, messages, supportsVisi
     providerLabel: 'Moonshot AI',
     customSystemPrompt,
     onDelta,
+    signal,
+  });
+}
+
+export async function testKimiConnection({ apiKey, model, signal }) {
+  return testOpenAISdkConnection({
+    apiKey,
+    baseURL: getKimiBaseUrl(),
+    model,
+    providerId: 'kimi',
+    providerLabel: 'Moonshot AI (Kimi)',
     signal,
   });
 }

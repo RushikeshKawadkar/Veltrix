@@ -1,9 +1,10 @@
+import Anthropic from '@anthropic-ai/sdk';
 import {
   ProviderError,
   SYSTEM_PROMPT,
+  createTimeoutSignal,
   extractMessageParts,
-  readSseStream,
-  requestJson,
+  normalizeSdkError,
 } from './baseAdapter.js';
 
 function normalizeAnthropicMessages(messages, supportsVision) {
@@ -79,58 +80,61 @@ export async function generateAnthropicResponse({
   supportsReasoning,
   thinkMode,
   customSystemPrompt = '',
-  signal,
+  signal: externalSignal,
 }) {
+  const timeoutMs = 90000;
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
   const formattedMessages = normalizeAnthropicMessages(messages, supportsVision);
+  const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1 });
 
-  const data = await requestJson(
-    'https://api.anthropic.com/v1/messages',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify(
-        buildAnthropicPayload({
-          model,
-          formattedMessages,
-          supportsReasoning,
-          thinkMode,
-          customSystemPrompt,
-          stream: false,
-        })
-      ),
-    },
-    'Anthropic Claude',
-    90000,
-    signal
-  );
-
-  const contentBlocks = Array.isArray(data?.content) ? data.content : [];
-  const reply = contentBlocks
-    .filter((block) => block.type === 'text' && typeof block.text === 'string')
-    .map((block) => block.text)
-    .join('\n')
-    .trim();
-
-  if (!reply) {
-    throw new ProviderError(
-      502,
-      'EMPTY_PROVIDER_RESPONSE',
-      'Anthropic Claude',
-      'Claude returned an empty response.'
+  try {
+    const data = await client.messages.create(
+      buildAnthropicPayload({
+        model,
+        formattedMessages,
+        supportsReasoning,
+        thinkMode,
+        customSystemPrompt,
+        stream: false,
+      }),
+      { signal }
     );
-  }
 
-  return {
-    provider: 'anthropic',
-    providerLabel: 'Anthropic',
-    model: data?.model || model,
-    content: reply,
-    usage: data?.usage || null,
-  };
+    const contentBlocks = Array.isArray(data?.content) ? data.content : [];
+    const reasoning = contentBlocks
+      .filter((block) => block.type === 'thinking' && typeof block.thinking === 'string')
+      .map((block) => block.thinking)
+      .join('\n')
+      .trim();
+
+    const reply = contentBlocks
+      .filter((block) => block.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text)
+      .join('\n')
+      .trim();
+
+    if (!reply) {
+      throw new ProviderError(
+        502,
+        'EMPTY_PROVIDER_RESPONSE',
+        'Anthropic Claude',
+        'Claude returned an empty response.'
+      );
+    }
+
+    return {
+      provider: 'anthropic',
+      providerLabel: 'Anthropic',
+      model: data?.model || model,
+      content: reply,
+      reasoning,
+      usage: data?.usage || null,
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, 'Anthropic Claude', timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
+  }
 }
 
 export async function streamAnthropicResponse({
@@ -142,66 +146,99 @@ export async function streamAnthropicResponse({
   thinkMode,
   customSystemPrompt = '',
   onDelta,
-  signal,
+  signal: externalSignal,
 }) {
+  const timeoutMs = 120000;
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
   const formattedMessages = normalizeAnthropicMessages(messages, supportsVision);
+  const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1 });
+
   let fullContent = '';
+  let fullReasoning = '';
   let resolvedModel = model;
   let usage = null;
 
-  await readSseStream(
-    'https://api.anthropic.com/v1/messages',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify(
-        buildAnthropicPayload({
-          model,
-          formattedMessages,
-          supportsReasoning,
-          thinkMode,
-          customSystemPrompt,
-          stream: true,
-        })
-      ),
-    },
-    'Anthropic Claude',
-    async (chunk) => {
+  try {
+    const stream = await client.messages.create(
+      buildAnthropicPayload({
+        model,
+        formattedMessages,
+        supportsReasoning,
+        thinkMode,
+        customSystemPrompt,
+        stream: true,
+      }),
+      { signal }
+    );
+
+    for await (const chunk of stream) {
       if (chunk?.type === 'message_start' && chunk?.message?.model) {
         resolvedModel = chunk.message.model;
       }
       if (chunk?.type === 'message_delta' && chunk?.usage) {
         usage = chunk.usage;
       }
-      if (chunk?.type === 'content_block_delta' && chunk?.delta?.type === 'text_delta') {
-        const text = chunk.delta.text || '';
-        if (text) {
-          fullContent += text;
-          await onDelta?.({ text });
+      if (chunk?.type === 'content_block_delta') {
+        if (chunk?.delta?.type === 'thinking_delta') {
+          const thinking = chunk.delta.thinking || '';
+          if (thinking) {
+            fullReasoning += thinking;
+            await onDelta?.({ reasoning: thinking });
+          }
+        } else if (chunk?.delta?.type === 'text_delta') {
+          const text = chunk.delta.text || '';
+          if (text) {
+            fullContent += text;
+            await onDelta?.({ text });
+          }
         }
       }
-    },
-    signal
-  );
+    }
 
-  if (!fullContent.trim() && !signal?.aborted) {
-    throw new ProviderError(
-      502,
-      'EMPTY_PROVIDER_RESPONSE',
-      'Anthropic Claude',
-      'Claude returned an empty streamed response.'
-    );
+    if (!fullContent.trim() && !externalSignal?.aborted) {
+      throw new ProviderError(
+        502,
+        'EMPTY_PROVIDER_RESPONSE',
+        'Anthropic Claude',
+        'Claude returned an empty streamed response.'
+      );
+    }
+
+    return {
+      provider: 'anthropic',
+      providerLabel: 'Anthropic',
+      model: resolvedModel,
+      content: fullContent.trim(),
+      reasoning: fullReasoning.trim(),
+      usage,
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, 'Anthropic Claude', timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
   }
+}
 
-  return {
-    provider: 'anthropic',
-    providerLabel: 'Anthropic',
-    model: resolvedModel,
-    content: fullContent.trim(),
-    usage,
-  };
+export async function testAnthropicConnection({ apiKey, model, signal: externalSignal }) {
+  const timeoutMs = 20000;
+  const startedAt = Date.now();
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
+  const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1 });
+
+  try {
+    await client.models.list({ limit: 1 }, { signal });
+    return {
+      ok: true,
+      status: 'connected',
+      provider: 'anthropic',
+      providerName: 'Anthropic Claude',
+      model,
+      latencyMs: Date.now() - startedAt,
+      message: 'Connected to Anthropic Claude API.',
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, 'Anthropic Claude', timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
+  }
 }

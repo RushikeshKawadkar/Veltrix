@@ -143,8 +143,8 @@ const PROVIDER_DEFINITIONS = [
     id: 'kimi',
     name: 'Kimi',
     provider: 'Moonshot AI',
-    envKey: 'KIMI_API_KEY',
-    modelEnvKey: 'KIMI_MODEL',
+    envKey: 'MOONSHOT_API_KEY',
+    modelEnvKey: 'MOONSHOT_MODEL',
     getDefaultModel: () => env.models.kimi,
     getApiKey: () => env.keys.kimi,
     supportsStreaming: true,
@@ -196,7 +196,7 @@ export function listProvidersPublic() {
       supportsReasoning: def.supportsReasoningForModel(defaultModel),
       supportsStreaming: Boolean(def.supportsStreaming),
       configured,
-      status: configured ? 'configured' : 'unavailable',
+      status: configured ? 'connected' : 'not_configured',
       docsUrl: def.docsUrl,
     };
   });

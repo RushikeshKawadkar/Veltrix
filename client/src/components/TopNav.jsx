@@ -99,7 +99,7 @@ export function TopNav({
                 : 'border border-[var(--veltrix-text-secondary)]'
             }`}
           />
-          <span>{selectedProvider.configured ? 'API Ready' : 'API Key Missing'}</span>
+          <span>{selectedProvider.configured ? 'Connected' : 'Not Configured'}</span>
         </div>
 
         {activeChat && (

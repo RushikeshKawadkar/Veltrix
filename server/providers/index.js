@@ -1,21 +1,21 @@
 import { resolveModelForProvider } from '../config/modelsRegistry.js';
 import { ProviderError } from './baseAdapter.js';
-import { generateGeminiResponse, streamGeminiResponse } from './gemini.js';
-import { generateOpenAIResponse, streamOpenAIResponse } from './openai.js';
-import { generateAnthropicResponse, streamAnthropicResponse } from './anthropic.js';
-import { generateDeepSeekResponse, streamDeepSeekResponse } from './deepseek.js';
-import { generateGrokResponse, streamGrokResponse } from './grok.js';
-import { generatePerplexityResponse, streamPerplexityResponse } from './perplexity.js';
-import { generateKimiResponse, streamKimiResponse } from './kimi.js';
+import { generateGeminiResponse, streamGeminiResponse, testGeminiConnection } from './gemini.js';
+import { generateOpenAIResponse, streamOpenAIResponse, testOpenAIConnection } from './openai.js';
+import { generateAnthropicResponse, streamAnthropicResponse, testAnthropicConnection } from './anthropic.js';
+import { generateDeepSeekResponse, streamDeepSeekResponse, testDeepSeekConnection } from './deepseek.js';
+import { generateGrokResponse, streamGrokResponse, testGrokConnection } from './grok.js';
+import { generatePerplexityResponse, streamPerplexityResponse, testPerplexityConnection } from './perplexity.js';
+import { generateKimiResponse, streamKimiResponse, testKimiConnection } from './kimi.js';
 
 const ADAPTER_MAP = {
-  gemini: { generate: generateGeminiResponse, stream: streamGeminiResponse },
-  openai: { generate: generateOpenAIResponse, stream: streamOpenAIResponse },
-  anthropic: { generate: generateAnthropicResponse, stream: streamAnthropicResponse },
-  deepseek: { generate: generateDeepSeekResponse, stream: streamDeepSeekResponse },
-  grok: { generate: generateGrokResponse, stream: streamGrokResponse },
-  perplexity: { generate: generatePerplexityResponse, stream: streamPerplexityResponse },
-  kimi: { generate: generateKimiResponse, stream: streamKimiResponse },
+  gemini: { generate: generateGeminiResponse, stream: streamGeminiResponse, test: testGeminiConnection },
+  openai: { generate: generateOpenAIResponse, stream: streamOpenAIResponse, test: testOpenAIConnection },
+  anthropic: { generate: generateAnthropicResponse, stream: streamAnthropicResponse, test: testAnthropicConnection },
+  deepseek: { generate: generateDeepSeekResponse, stream: streamDeepSeekResponse, test: testDeepSeekConnection },
+  grok: { generate: generateGrokResponse, stream: streamGrokResponse, test: testGrokConnection },
+  perplexity: { generate: generatePerplexityResponse, stream: streamPerplexityResponse, test: testPerplexityConnection },
+  kimi: { generate: generateKimiResponse, stream: streamKimiResponse, test: testKimiConnection },
 };
 
 function validateAndResolve({ providerId, requestedModel, hasCurrentImage }) {
@@ -36,7 +36,7 @@ function validateAndResolve({ providerId, requestedModel, hasCurrentImage }) {
       400,
       'PROVIDER_NOT_CONFIGURED',
       definition.name,
-      `${definition.name} (${definition.provider}) is not configured. Add ${definition.envKey} to your server/.env file and restart the server.`
+      `${definition.name} (${definition.provider}) is Not Configured. Add ${definition.envKey} to your server/.env file and restart the server.`
     );
   }
 
@@ -116,4 +116,61 @@ export async function dispatchStreamToProvider({
     onDelta,
     signal,
   });
+}
+
+export async function testProviderConnection({ providerId, requestedModel, signal }) {
+  const resolved = resolveModelForProvider(providerId, requestedModel);
+  if (!resolved) {
+    throw new ProviderError(
+      400,
+      'UNKNOWN_PROVIDER',
+      providerId || 'Unknown',
+      `Unsupported AI provider "${providerId}".`
+    );
+  }
+
+  const { definition, modelId, configured } = resolved;
+
+  if (!configured) {
+    return {
+      ok: false,
+      status: 'not_configured',
+      provider: definition.id,
+      providerName: definition.name,
+      envKey: definition.envKey,
+      model: modelId,
+      latencyMs: null,
+      message: `${definition.name} (${definition.provider}) is Not Configured. Add ${definition.envKey} to server/.env and restart the server.`,
+    };
+  }
+
+  const adapter = ADAPTER_MAP[providerId];
+  if (!adapter?.test) {
+    throw new ProviderError(
+      500,
+      'ADAPTER_NOT_FOUND',
+      definition.name,
+      `Connection test is not available for ${definition.name}.`
+    );
+  }
+
+  try {
+    return await adapter.test({
+      apiKey: definition.getApiKey(),
+      model: modelId,
+      signal,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'error',
+      code: err.code || 'CONNECTION_TEST_FAILED',
+      provider: definition.id,
+      providerName: definition.name,
+      envKey: definition.envKey,
+      model: modelId,
+      latencyMs: null,
+      message: err.message || `Failed to connect to ${definition.name}.`,
+    };
+  }
 }

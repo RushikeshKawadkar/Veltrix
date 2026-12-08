@@ -1,4 +1,10 @@
-import { callOpenAICompatible, streamOpenAICompatible } from './baseAdapter.js';
+import {
+  callOpenAICompatible,
+  streamOpenAICompatible,
+  testOpenAISdkConnection,
+} from './baseAdapter.js';
+
+const XAI_BASE_URL = 'https://api.x.ai/v1';
 
 export async function generateGrokResponse({
   apiKey,
@@ -14,8 +20,8 @@ export async function generateGrokResponse({
     thinkMode && supportsReasoning ? { reasoning_effort: 'high' } : {};
 
   return callOpenAICompatible({
-    endpoint: 'https://api.x.ai/v1/chat/completions',
     apiKey,
+    baseURL: XAI_BASE_URL,
     model,
     messages,
     supportsVision,
@@ -42,8 +48,8 @@ export async function streamGrokResponse({
     thinkMode && supportsReasoning ? { reasoning_effort: 'high' } : {};
 
   return streamOpenAICompatible({
-    endpoint: 'https://api.x.ai/v1/chat/completions',
     apiKey,
+    baseURL: XAI_BASE_URL,
     model,
     messages,
     supportsVision,
@@ -52,6 +58,17 @@ export async function streamGrokResponse({
     extraBody,
     customSystemPrompt,
     onDelta,
+    signal,
+  });
+}
+
+export async function testGrokConnection({ apiKey, model, signal }) {
+  return testOpenAISdkConnection({
+    apiKey,
+    baseURL: XAI_BASE_URL,
+    model,
+    providerId: 'grok',
+    providerLabel: 'xAI Grok',
     signal,
   });
 }

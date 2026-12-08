@@ -66,7 +66,7 @@ export function WelcomeScreen({
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--veltrix-text)]" />
           <div className="flex-1 text-xs leading-relaxed text-[var(--veltrix-text-secondary)]">
             <div className="font-medium text-[var(--veltrix-text)]">
-              {selectedProvider.name} ({selectedProvider.provider}) API key is not configured
+              {selectedProvider.name} ({selectedProvider.provider}) is Not Configured
             </div>
             <p className="mt-1">
               Add{' '}

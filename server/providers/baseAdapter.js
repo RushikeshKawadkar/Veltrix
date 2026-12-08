@@ -1,3 +1,4 @@
+import OpenAI from 'openai';
 import { formatAttachmentsForPrompt } from '../services/fileProcessor.js';
 
 export class ProviderError extends Error {
@@ -74,6 +75,32 @@ export function extractMessageParts(msg, includeImages = true) {
   };
 }
 
+export function createTimeoutSignal(externalSignal = null, timeoutMs = 90000) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut && !externalSignal?.aborted,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    },
+  };
+}
+
 function buildProviderHttpError(status, rawText, providerName) {
   let data = null;
   try {
@@ -115,20 +142,81 @@ function buildProviderHttpError(status, rawText, providerName) {
   );
 }
 
-export async function requestJson(url, options, providerName, timeoutMs = 90000, externalSignal = null) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+export function normalizeSdkError(err, providerName, timeoutMs = 90000, externalSignal = null, timedOut = false) {
+  if (err instanceof ProviderError) return err;
 
-  const onExternalAbort = () => controller.abort();
-  if (externalSignal) {
-    if (externalSignal.aborted) controller.abort();
-    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  if (err?.name === 'AbortError' || err?.name === 'APIUserAbortError' || externalSignal?.aborted) {
+    if (externalSignal?.aborted && !timedOut) {
+      const abortErr = new Error('Generation stopped by user.');
+      abortErr.name = 'AbortError';
+      return abortErr;
+    }
+    return new ProviderError(
+      504,
+      'PROVIDER_TIMEOUT',
+      providerName,
+      `${providerName} request timed out after ${Math.round(timeoutMs / 1000)} seconds.`
+    );
   }
+
+  const status = err?.status || err?.statusCode || err?.error?.status;
+  const rawMessage =
+    err?.error?.message ||
+    err?.error?.error?.message ||
+    err?.message ||
+    'Unknown provider error';
+
+  let parsedMessage = rawMessage;
+  if (typeof rawMessage === 'string' && rawMessage.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawMessage);
+      parsedMessage = parsed?.error?.message || parsed?.message || rawMessage;
+    } catch {
+      // keep rawMessage
+    }
+  }
+
+  if (status === 401 || status === 403) {
+    return new ProviderError(
+      status,
+      'PROVIDER_AUTH_ERROR',
+      providerName,
+      `${providerName} authentication failed: ${parsedMessage}`
+    );
+  }
+  if (status === 429) {
+    return new ProviderError(
+      429,
+      'PROVIDER_RATE_LIMIT',
+      providerName,
+      `${providerName} rate limit or quota exceeded: ${parsedMessage}`
+    );
+  }
+  if (typeof status === 'number' && status >= 400) {
+    return new ProviderError(
+      status < 500 ? status : 502,
+      'PROVIDER_API_ERROR',
+      providerName,
+      `${providerName} API error (${status}): ${parsedMessage}`,
+      err?.error || null
+    );
+  }
+
+  return new ProviderError(
+    502,
+    'PROVIDER_NETWORK_ERROR',
+    providerName,
+    `Failed to connect to ${providerName}: ${parsedMessage}`
+  );
+}
+
+export async function requestJson(url, options, providerName, timeoutMs = 90000, externalSignal = null) {
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
 
   try {
     const response = await fetch(url, {
       ...options,
-      signal: controller.signal,
+      signal,
     });
 
     const rawText = await response.text();
@@ -144,7 +232,7 @@ export async function requestJson(url, options, providerName, timeoutMs = 90000,
   } catch (err) {
     if (err instanceof ProviderError) throw err;
     if (err.name === 'AbortError') {
-      if (externalSignal?.aborted) {
+      if (externalSignal?.aborted && !didTimeout()) {
         const abortErr = new Error('Generation stopped by user.');
         abortErr.name = 'AbortError';
         throw abortErr;
@@ -163,27 +251,17 @@ export async function requestJson(url, options, providerName, timeoutMs = 90000,
       `Failed to connect to ${providerName}: ${err.message}`
     );
   } finally {
-    clearTimeout(timer);
-    if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
-    }
+    cleanup();
   }
 }
 
 export async function readSseStream(url, options, providerName, onEvent, externalSignal = null, timeoutMs = 120000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  const onExternalAbort = () => controller.abort();
-  if (externalSignal) {
-    if (externalSignal.aborted) controller.abort();
-    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-  }
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
 
   try {
     const response = await fetch(url, {
       ...options,
-      signal: controller.signal,
+      signal,
     });
 
     if (!response.ok) {
@@ -227,7 +305,7 @@ export async function readSseStream(url, options, providerName, onEvent, externa
   } catch (err) {
     if (err instanceof ProviderError) throw err;
     if (err.name === 'AbortError') {
-      if (externalSignal?.aborted) {
+      if (externalSignal?.aborted && !didTimeout()) {
         const abortErr = new Error('Generation stopped by user.');
         abortErr.name = 'AbortError';
         throw abortErr;
@@ -246,10 +324,7 @@ export async function readSseStream(url, options, providerName, onEvent, externa
       `Failed to connect to ${providerName}: ${err.message}`
     );
   } finally {
-    clearTimeout(timer);
-    if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
-    }
+    cleanup();
   }
 }
 
@@ -283,9 +358,22 @@ export function formatOpenAICompatibleMessages(messages, includeImages = true, c
   return formatted;
 }
 
+function createOpenAIClient({ apiKey, baseURL, extraHeaders = {}, timeout = 90000 }) {
+  const config = {
+    apiKey,
+    timeout,
+    maxRetries: 1,
+  };
+  if (baseURL) config.baseURL = baseURL;
+  if (extraHeaders && Object.keys(extraHeaders).length > 0) {
+    config.defaultHeaders = extraHeaders;
+  }
+  return new OpenAI(config);
+}
+
 export async function callOpenAICompatible({
-  endpoint,
   apiKey,
+  baseURL = undefined,
   model,
   messages,
   supportsVision,
@@ -294,66 +382,73 @@ export async function callOpenAICompatible({
   extraHeaders = {},
   extraBody = {},
   customSystemPrompt = '',
-  signal = null,
+  signal: externalSignal = null,
 }) {
+  const timeoutMs = 90000;
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
   const formattedMessages = formatOpenAICompatibleMessages(messages, supportsVision, customSystemPrompt);
+  const client = createOpenAIClient({ apiKey, baseURL, extraHeaders, timeout: timeoutMs });
 
-  const data = await requestJson(
-    endpoint,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        ...extraHeaders,
-      },
-      body: JSON.stringify({
+  try {
+    const data = await client.chat.completions.create(
+      {
         model,
         messages: formattedMessages,
         ...extraBody,
-      }),
-    },
-    providerLabel,
-    90000,
-    signal
-  );
-
-  const choice = data?.choices?.[0];
-  let reply = '';
-  const content = choice?.message?.content;
-  const reasoning = choice?.message?.reasoning_content || '';
-
-  if (typeof content === 'string') {
-    reply = content;
-  } else if (Array.isArray(content)) {
-    reply = content
-      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('\n');
-  }
-
-  if (!reply || !reply.trim()) {
-    throw new ProviderError(
-      502,
-      'EMPTY_PROVIDER_RESPONSE',
-      providerLabel,
-      `${providerLabel} returned an empty response.`
+      },
+      { signal }
     );
-  }
 
-  return {
-    provider: providerId,
-    providerLabel,
-    model: data?.model || model,
-    content: reply.trim(),
-    reasoning: reasoning ? String(reasoning).trim() : '',
-    usage: data?.usage || null,
-  };
+    const choice = data?.choices?.[0];
+    let reply = '';
+    const content = choice?.message?.content;
+    const reasoning = choice?.message?.reasoning_content || '';
+
+    if (typeof content === 'string') {
+      reply = content;
+    } else if (Array.isArray(content)) {
+      reply = content
+        .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text)
+        .join('\n');
+    }
+
+    if (Array.isArray(data?.citations) && data.citations.length > 0 && reply.trim()) {
+      const sourcesText = `\n\n---\n**Sources:**\n${data.citations
+        .filter((c) => typeof c === 'string')
+        .slice(0, 6)
+        .map((url, idx) => `${idx + 1}. ${url}`)
+        .join('\n')}`;
+      reply += sourcesText;
+    }
+
+    if (!reply || !reply.trim()) {
+      throw new ProviderError(
+        502,
+        'EMPTY_PROVIDER_RESPONSE',
+        providerLabel,
+        `${providerLabel} returned an empty response.`
+      );
+    }
+
+    return {
+      provider: providerId,
+      providerLabel,
+      model: data?.model || model,
+      content: reply.trim(),
+      reasoning: reasoning ? String(reasoning).trim() : '',
+      usage: data?.usage || null,
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, providerLabel, timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
+  }
 }
 
 export async function streamOpenAICompatible({
-  endpoint,
   apiKey,
+  baseURL = undefined,
   model,
   messages,
   supportsVision,
@@ -363,33 +458,31 @@ export async function streamOpenAICompatible({
   extraBody = {},
   customSystemPrompt = '',
   onDelta,
-  signal = null,
+  signal: externalSignal = null,
 }) {
+  const timeoutMs = 120000;
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
   const formattedMessages = formatOpenAICompatibleMessages(messages, supportsVision, customSystemPrompt);
+  const client = createOpenAIClient({ apiKey, baseURL, extraHeaders, timeout: timeoutMs });
+
   let fullContent = '';
   let fullReasoning = '';
   let resolvedModel = model;
   let usage = null;
   const citations = new Set();
 
-  await readSseStream(
-    endpoint,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        ...extraHeaders,
-      },
-      body: JSON.stringify({
+  try {
+    const stream = await client.chat.completions.create(
+      {
         model,
         messages: formattedMessages,
         stream: true,
         ...extraBody,
-      }),
-    },
-    providerLabel,
-    async (chunk) => {
+      },
+      { signal }
+    );
+
+    for await (const chunk of stream) {
       if (chunk?.model) resolvedModel = chunk.model;
       if (chunk?.usage) usage = chunk.usage;
       if (Array.isArray(chunk?.citations)) {
@@ -399,7 +492,7 @@ export async function streamOpenAICompatible({
       }
 
       const delta = chunk?.choices?.[0]?.delta;
-      if (!delta) return;
+      if (!delta) continue;
 
       const reasoningChunk = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
       const textChunk = typeof delta.content === 'string' ? delta.content : '';
@@ -412,34 +505,82 @@ export async function streamOpenAICompatible({
         fullContent += textChunk;
         await onDelta?.({ text: textChunk });
       }
-    },
-    signal
-  );
+    }
 
-  if (citations.size > 0 && fullContent.trim()) {
-    const sourcesText = `\n\n---\n**Sources:**\n${Array.from(citations)
-      .slice(0, 6)
-      .map((url, idx) => `${idx + 1}. ${url}`)
-      .join('\n')}`;
-    fullContent += sourcesText;
-    await onDelta?.({ text: sourcesText });
-  }
+    if (citations.size > 0 && fullContent.trim()) {
+      const sourcesText = `\n\n---\n**Sources:**\n${Array.from(citations)
+        .slice(0, 6)
+        .map((url, idx) => `${idx + 1}. ${url}`)
+        .join('\n')}`;
+      fullContent += sourcesText;
+      await onDelta?.({ text: sourcesText });
+    }
 
-  if (!fullContent.trim() && !signal?.aborted) {
-    throw new ProviderError(
-      502,
-      'EMPTY_PROVIDER_RESPONSE',
+    if (!fullContent.trim() && !externalSignal?.aborted) {
+      throw new ProviderError(
+        502,
+        'EMPTY_PROVIDER_RESPONSE',
+        providerLabel,
+        `${providerLabel} returned an empty streamed response.`
+      );
+    }
+
+    return {
+      provider: providerId,
       providerLabel,
-      `${providerLabel} returned an empty streamed response.`
-    );
+      model: resolvedModel,
+      content: fullContent.trim(),
+      reasoning: fullReasoning.trim(),
+      usage,
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, providerLabel, timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
   }
+}
 
-  return {
-    provider: providerId,
-    providerLabel,
-    model: resolvedModel,
-    content: fullContent.trim(),
-    reasoning: fullReasoning.trim(),
-    usage,
-  };
+export async function testOpenAISdkConnection({
+  apiKey,
+  baseURL = undefined,
+  model,
+  providerId,
+  providerLabel,
+  extraHeaders = {},
+  useMinimalChat = false,
+  signal: externalSignal = null,
+}) {
+  const timeoutMs = 20000;
+  const startedAt = Date.now();
+  const { signal, didTimeout, cleanup } = createTimeoutSignal(externalSignal, timeoutMs);
+  const client = createOpenAIClient({ apiKey, baseURL, extraHeaders, timeout: timeoutMs });
+
+  try {
+    if (useMinimalChat) {
+      await client.chat.completions.create(
+        {
+          model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+        },
+        { signal }
+      );
+    } else {
+      await client.models.list({ signal });
+    }
+
+    return {
+      ok: true,
+      status: 'connected',
+      provider: providerId,
+      providerName: providerLabel,
+      model,
+      latencyMs: Date.now() - startedAt,
+      message: `Connected to ${providerLabel} API.`,
+    };
+  } catch (err) {
+    throw normalizeSdkError(err, providerLabel, timeoutMs, externalSignal, didTimeout());
+  } finally {
+    cleanup();
+  }
 }

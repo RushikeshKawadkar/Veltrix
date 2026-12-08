@@ -21,7 +21,7 @@ export const env = {
     deepseek: process.env.DEEPSEEK_API_KEY?.trim() || '',
     grok: process.env.XAI_API_KEY?.trim() || '',
     perplexity: process.env.PERPLEXITY_API_KEY?.trim() || '',
-    kimi: process.env.KIMI_API_KEY?.trim() || '',
+    kimi: process.env.MOONSHOT_API_KEY?.trim() || process.env.KIMI_API_KEY?.trim() || '',
   },
   models: {
     gemini: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
@@ -30,9 +30,12 @@ export const env = {
     deepseek: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
     grok: process.env.XAI_MODEL?.trim() || 'grok-3',
     perplexity: process.env.PERPLEXITY_MODEL?.trim() || 'sonar',
-    kimi: process.env.KIMI_MODEL?.trim() || 'moonshot-v1-32k',
+    kimi: process.env.MOONSHOT_MODEL?.trim() || process.env.KIMI_MODEL?.trim() || 'moonshot-v1-32k',
   },
   endpoints: {
-    kimiBaseUrl: process.env.KIMI_BASE_URL?.trim() || 'https://api.moonshot.ai/v1',
+    kimiBaseUrl:
+      process.env.MOONSHOT_BASE_URL?.trim() ||
+      process.env.KIMI_BASE_URL?.trim() ||
+      'https://api.moonshot.ai/v1',
   },
 };
